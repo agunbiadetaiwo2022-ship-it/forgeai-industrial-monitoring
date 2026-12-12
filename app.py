@@ -13,13 +13,13 @@ st.set_page_config(
 DB_NAME = "forgeai.db"
 
 
+# ==========================================
 # DATABASE CONNECTION
+# ==========================================
 
 def get_connection():
     return sqlite3.connect(DB_NAME)
 
-
-# CREATE DATABASE TABLES
 
 def setup_database():
     conn = get_connection()
@@ -63,21 +63,19 @@ def setup_database():
     conn.close()
 
 
-# GET REGISTERED MACHINES
+# ==========================================
+# DATABASE FUNCTIONS
+# ==========================================
 
 def get_machines():
     conn = get_connection()
-
     machines = pd.read_sql_query(
         "SELECT * FROM machines",
         conn
     )
-
     conn.close()
     return machines
 
-
-# GET LATEST ANALYSIS
 
 def get_analysis(machine_id):
     conn = get_connection()
@@ -95,8 +93,6 @@ def get_analysis(machine_id):
 
     return result.iloc[0]
 
-
-# SAVE LATEST AND HISTORICAL ANALYSIS
 
 def save_analysis(
     machine_id,
@@ -152,8 +148,6 @@ def save_analysis(
         conn.close()
 
 
-# GET MACHINE HISTORY
-
 def get_history(machine_id):
     conn = get_connection()
 
@@ -174,21 +168,104 @@ def get_history(machine_id):
     return history
 
 
+# ==========================================
+# DAY 16: TREND DETECTION ENGINE
+# ==========================================
+
+def detect_trend(values):
+
+    values = pd.to_numeric(
+        values,
+        errors="coerce"
+    ).dropna()
+
+    if len(values) < 4:
+        return {
+            "trend": "INSUFFICIENT DATA",
+            "change": None,
+            "first_average": None,
+            "second_average": None
+        }
+
+    midpoint = len(values) // 2
+
+    first_half = values.iloc[:midpoint]
+    second_half = values.iloc[midpoint:]
+
+    first_average = first_half.mean()
+    second_average = second_half.mean()
+
+    if abs(first_average) < 0.000001:
+        change = None
+        trend = "UNABLE TO CALCULATE"
+    else:
+        change = (
+            (second_average - first_average)
+            / abs(first_average)
+        ) * 100
+
+        if change > 5:
+            trend = "INCREASING"
+
+        elif change < -5:
+            trend = "DECREASING"
+
+        else:
+            trend = "RELATIVELY STABLE"
+
+    return {
+        "trend": trend,
+        "change": change,
+        "first_average": first_average,
+        "second_average": second_average
+    }
+
+
+def display_trend(label, result):
+
+    st.write(f"**{label}:** {result['trend']}")
+
+    if result["change"] is not None:
+
+        st.write(
+            f"Change between the two periods: "
+            f"{result['change']:.2f}%"
+        )
+
+        st.write(
+            f"First-period average: "
+            f"{result['first_average']:.2f}"
+        )
+
+        st.write(
+            f"Second-period average: "
+            f"{result['second_average']:.2f}"
+        )
+
+
+# ==========================================
 # START DATABASE
+# ==========================================
 
 setup_database()
 
 
+# ==========================================
 # APP TITLE
+# ==========================================
 
 st.title("⚙️ FORGEAI INDUSTRIAL")
+
 st.subheader("Intelligence for the Physical World")
+
 st.write("Industrial Machine Monitoring System")
 
 st.divider()
 
 
+# ==========================================
 # MACHINE REGISTRATION
+# ==========================================
 
 st.header("Machine Registration")
 
@@ -199,7 +276,13 @@ with st.form("machine_registration"):
 
     equipment_type = st.selectbox(
         "Equipment Type",
-        ["Pump", "Electric Motor", "Gearbox", "Compressor", "Other"]
+        [
+            "Pump",
+            "Electric Motor",
+            "Gearbox",
+            "Compressor",
+            "Other"
+        ]
     )
 
     location = st.text_input("Operating Location")
@@ -213,12 +296,15 @@ with st.form("machine_registration"):
         location = location.strip()
 
         if not machine_id or not machine_name or not location:
+
             st.error("Please complete all machine details.")
 
         else:
+
             conn = get_connection()
 
             try:
+
                 cursor = conn.cursor()
 
                 cursor.execute("""
@@ -233,19 +319,26 @@ with st.form("machine_registration"):
                 ))
 
                 conn.commit()
+
                 st.success("Machine registered successfully!")
+
                 st.rerun()
 
             except sqlite3.IntegrityError:
+
                 st.error("This Machine ID already exists.")
 
             finally:
+
                 conn.close()
 
 
+# ==========================================
 # EQUIPMENT REGISTRY
+# ==========================================
 
 st.divider()
+
 st.header("ForgeAI Equipment Registry")
 
 machines = get_machines()
@@ -274,18 +367,26 @@ else:
 
     col1, col2 = st.columns(2)
 
-    col1.metric("Registered Machines", len(machines))
+    col1.metric(
+        "Registered Machines",
+        len(machines)
+    )
 
     col2.metric(
         "Machines Requiring Analysis",
         sum(registry["Latest Status"] == "NOT ANALYSED")
     )
 
-    st.dataframe(registry, width="stretch")
+    st.dataframe(
+        registry,
+        width="stretch"
+    )
 
     st.divider()
 
+    # ======================================
     # SELECT MACHINE
+    # ======================================
 
     st.header("Select Machine")
 
@@ -301,13 +402,28 @@ else:
     st.subheader("Machine Profile")
 
     st.write("**Machine ID:**", selected_id)
-    st.write("**Machine Name:**", selected_machine["machine_name"])
-    st.write("**Equipment Type:**", selected_machine["equipment_type"])
-    st.write("**Location:**", selected_machine["location"])
 
-    # UPLOAD DATA
+    st.write(
+        "**Machine Name:**",
+        selected_machine["machine_name"]
+    )
+
+    st.write(
+        "**Equipment Type:**",
+        selected_machine["equipment_type"]
+    )
+
+    st.write(
+        "**Location:**",
+        selected_machine["location"]
+    )
+
+    # ======================================
+    # UPLOAD MACHINE DATA
+    # ======================================
 
     st.divider()
+
     st.header(f"Machine Data Upload — {selected_id}")
 
     uploaded_file = st.file_uploader(
@@ -319,6 +435,7 @@ else:
     if uploaded_file is not None:
 
         try:
+
             df = pd.read_csv(uploaded_file)
 
             required_columns = [
@@ -327,7 +444,10 @@ else:
                 "temperature"
             ]
 
-            if not all(column in df.columns for column in required_columns):
+            if not all(
+                column in df.columns
+                for column in required_columns
+            ):
 
                 st.error(
                     "CSV must contain: hour, vibration_rms, temperature"
@@ -346,12 +466,17 @@ else:
                 )
 
                 df = df.dropna(
-                    subset=["vibration_rms", "temperature"]
+                    subset=[
+                        "vibration_rms",
+                        "temperature"
+                    ]
                 ).reset_index(drop=True)
 
                 if len(df) < 5:
 
-                    st.error("At least 5 valid readings are required.")
+                    st.error(
+                        "At least 5 valid readings are required."
+                    )
 
                 else:
 
@@ -375,7 +500,9 @@ else:
                         "to represent healthy machine operation."
                     )
 
+                    # ==================================
                     # ANALYSE MACHINE
+                    # ==================================
 
                     if st.button(
                         f"Analyse and Save — {selected_id}",
@@ -421,17 +548,26 @@ else:
                         df["health_status"] = "NORMAL"
 
                         warning = (
-                            (df["vibration_rms"] > vibration_warning) |
+                            (df["vibration_rms"] > vibration_warning)
+                            |
                             (df["temperature"] > temperature_warning)
                         )
 
                         critical = (
-                            (df["vibration_rms"] > vibration_critical) &
+                            (df["vibration_rms"] > vibration_critical)
+                            &
                             (df["temperature"] > temperature_critical)
                         )
 
-                        df.loc[warning, "health_status"] = "WARNING"
-                        df.loc[critical, "health_status"] = "CRITICAL"
+                        df.loc[
+                            warning,
+                            "health_status"
+                        ] = "WARNING"
+
+                        df.loc[
+                            critical,
+                            "health_status"
+                        ] = "CRITICAL"
 
                         latest = df.iloc[-1]
 
@@ -439,7 +575,11 @@ else:
 
                         report = df.copy()
 
-                        report.insert(0, "machine_id", selected_id)
+                        report.insert(
+                            0,
+                            "machine_id",
+                            selected_id
+                        )
 
                         report.insert(
                             1,
@@ -484,18 +624,25 @@ else:
                 f"An error occurred while processing the CSV: {e}"
             )
 
+    # ======================================
     # LATEST MACHINE ANALYSIS
+    # ======================================
 
     analysis = get_analysis(selected_id)
 
     if analysis is None:
 
-        st.info("No analysis has been saved for this machine yet.")
+        st.info(
+            "No analysis has been saved for this machine yet."
+        )
 
     else:
 
         st.divider()
-        st.header(f"Machine Health Overview — {selected_id}")
+
+        st.header(
+            f"Machine Health Overview — {selected_id}"
+        )
 
         col1, col2, col3 = st.columns(3)
 
@@ -524,13 +671,23 @@ else:
             )
 
             st.write("Detected observations:")
-            st.write("- Vibration exceeds its critical threshold.")
-            st.write("- Temperature exceeds its critical threshold.")
+
+            st.write(
+                "- Vibration exceeds its critical threshold."
+            )
+
+            st.write(
+                "- Temperature exceeds its critical threshold."
+            )
 
             st.write("Potential investigation areas:")
+
             st.write("1. Inspect bearing condition.")
+
             st.write("2. Check lubrication.")
+
             st.write("3. Investigate shaft alignment.")
+
             st.write("4. Review operating speed and load.")
 
         elif analysis["status"] == "WARNING":
@@ -540,9 +697,18 @@ else:
             )
 
             st.write("Potential investigation areas:")
-            st.write("- Inspect unusual vibration or temperature.")
-            st.write("- Review operating conditions.")
-            st.write("- Check sensor reliability.")
+
+            st.write(
+                "- Inspect unusual vibration or temperature."
+            )
+
+            st.write(
+                "- Review operating conditions."
+            )
+
+            st.write(
+                "- Check sensor reliability."
+            )
 
         else:
 
@@ -550,7 +716,9 @@ else:
                 "NORMAL: No threshold exceedance detected."
             )
 
-            st.write("Continue routine machine monitoring.")
+            st.write(
+                "Continue routine machine monitoring."
+            )
 
         st.caption(
             "Statistical decision support only. "
@@ -576,220 +744,83 @@ else:
             key=f"download_{selected_id}"
         )
 
-    # HISTORICAL MACHINE INTELLIGENCE
-
-    st.divider()
-
-    st.header(
-        f"Historical Machine Intelligence — {selected_id}"
-    )
-
-    history = get_history(selected_id)
-
-    if history.empty:
-
-        st.info(
-            "No historical analyses available yet. "
-            "Analyse this machine to create its first record."
-        )
-
-    else:
-
-        st.metric(
-            "Total Saved Analyses",
-            len(history)
-        )
-
-        st.subheader("Analysis History")
-
-        st.dataframe(
-            history,
-            width="stretch"
-        )
-
-        st.subheader("Historical Vibration Trend")
-
-        st.line_chart(
-            history.set_index("analysis_id")[["vibration"]]
-        )
-
-        st.subheader("Historical Temperature Trend")
-
-        st.line_chart(
-            history.set_index("analysis_id")[["temperature"]]
-        )
-
-        st.subheader("Historical Machine Status")
-
-        st.dataframe(
-            history[[
-                "analysis_id",
-                "analyzed_at",
-                "status"
-            ]],
-            width="stretch"
-        )
-
-        st.download_button(
-            "Download Complete Machine History",
-            history.to_csv(index=False),
-            file_name=f"{selected_id}_historical_records.csv",
-            mime="text/csv",
-            key=f"history_download_{selected_id}"
-        )
-
-
-st.divider()
-
-st.caption(
-    "FORGEAI INDUSTRIAL | Intelligence for the Physical World"
-)
-
-st.caption(
-    "Prototype using uploaded data. Not connected to real industrial equipment."
-    )
-      
-# ==========================================
-# DAY 15: FLEET-WIDE MACHINE INTELLIGENCE
-# ==========================================
-
-st.divider()
-st.header("🏭 ForgeAI Fleet Intelligence")
-
-st.write(
-    "Compare the latest recorded condition of all registered machines."
-)
-
-try:
-    conn = get_connection()
-
-    fleet = pd.read_sql_query("""
-        SELECT
-            m.machine_id,
-            m.machine_name,
-            m.equipment_type,
-            m.location,
-            a.vibration,
-            a.temperature,
-            a.status
-        FROM machines m
-        LEFT JOIN analyses a
-        ON m.machine_id = a.machine_id
-    """, conn)
-
-    conn.close()
-
-    if fleet.empty:
-        st.info("No machines have been registered yet.")
-
-    else:
-        # Fleet-wide totals
-        total = len(fleet)
-
-        critical = (
-            fleet["status"] == "CRITICAL"
-        ).sum()
-
-        warning = (
-            fleet["status"] == "WARNING"
-        ).sum()
-
-        normal = (
-            fleet["status"] == "NORMAL"
-        ).sum()
-
-        st.subheader("Fleet Health Summary")
-
-        col1, col2, col3, col4 = st.columns(4)
-
-        col1.metric("Total Machines", total)
-        col2.metric("Normal", int(normal))
-        col3.metric("Warning", int(warning))
-        col4.metric("Critical", int(critical))
+        # ==================================
+        # DAY 16: BEHAVIOUR TREND DETECTION
+        # ==================================
 
         st.divider()
 
-        # Machine comparison
-        st.subheader("Machine Comparison")
+        st.header("ForgeAI Behaviour Trend Detection")
 
-        st.dataframe(
-            fleet,
-            width="stretch",
-            hide_index=True
+        st.write(
+            "ForgeAI compares the first and second halves "
+            "of the uploaded readings to identify changes."
         )
 
-        # Vibration comparison
-        st.subheader("Vibration Comparison")
-
-        vibration_data = fleet.dropna(
-            subset=["vibration"]
+        vibration_trend = detect_trend(
+            saved_report["vibration_rms"]
         )
 
-        if not vibration_data.empty:
-            st.bar_chart(
-                vibration_data.set_index("machine_name")[
-                    ["vibration"]
-                ]
+        temperature_trend = detect_trend(
+            saved_report["temperature"]
+        )
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+
+            st.subheader("Vibration Behaviour")
+
+            display_trend(
+                "Vibration trend",
+                vibration_trend
             )
 
-        # Temperature comparison
-        st.subheader("Temperature Comparison")
+            if vibration_trend["trend"] == "INCREASING":
 
-        temperature_data = fleet.dropna(
-            subset=["temperature"]
-        )
+                st.warning(
+                    "Vibration is increasing. "
+                    "Consider investigating the trend."
+                )
 
-        if not temperature_data.empty:
-            st.bar_chart(
-                temperature_data.set_index("machine_name")[
-                    ["temperature"]
-                ]
+            elif vibration_trend["trend"] == "DECREASING":
+
+                st.success(
+                    "Vibration is decreasing across the "
+                    "two comparison periods."
+                )
+
+            elif vibration_trend["trend"] == "RELATIVELY STABLE":
+
+                st.success(
+                    "Vibration is relatively stable."
+                )
+
+            else:
+
+                st.info(
+                    "More valid readings are needed."
+                )
+
+        with col2:
+
+            st.subheader("Temperature Behaviour")
+
+            display_trend(
+                "Temperature trend",
+                temperature_trend
             )
 
-        # Investigation priority
-        st.subheader("Investigation Priority")
+            if temperature_trend["trend"] == "INCREASING":
 
-        priority_order = {
-            "CRITICAL": 0,
-            "WARNING": 1,
-            "NORMAL": 2
-        }
+                st.warning(
+                    "Temperature is increasing. "
+                    "Consider investigating the trend."
+                )
 
-        fleet["priority"] = fleet["status"].map(
-            priority_order
-        ).fillna(3)
+            elif temperature_trend["trend"] == "DECREASING":
 
-        ranked = fleet.sort_values(
-            by=["priority", "vibration"],
-            ascending=[True, False],
-            na_position="last"
-        )
-
-        st.dataframe(
-            ranked[
-                [
-                    "machine_id",
-                    "machine_name",
-                    "equipment_type",
-                    "vibration",
-                    "temperature",
-                    "status"
-                ]
-            ],
-            width="stretch",
-            hide_index=True
-        )
-
-        st.caption(
-            "Priority is based on the latest recorded status "
-            "and vibration reading. It is an investigation aid, "
-            "not a confirmed fault diagnosis or safety assessment."
-        )
-
-except Exception as e:
-    st.error(f"Fleet intelligence error: {e}")
-        
-    
+                st.success
             
 
             
