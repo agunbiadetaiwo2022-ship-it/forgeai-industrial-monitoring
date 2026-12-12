@@ -8,6 +8,7 @@ st.set_page_config(
     layout="wide"
 )
 
+# FORGEAI BRANDING
 st.title("⚙️ FORGEAI INDUSTRIAL")
 st.subheader("Intelligence for the Physical World")
 
@@ -15,7 +16,7 @@ st.write("Industrial Machine Monitoring System")
 
 st.divider()
 
-# UPLOAD MACHINE DATA
+# MACHINE DATA UPLOAD
 st.header("Machine Data Upload")
 
 uploaded_file = st.file_uploader(
@@ -45,6 +46,7 @@ if uploaded_file is not None:
 
     else:
 
+        # VALIDATE NUMERIC READINGS
         df["vibration_rms"] = pd.to_numeric(
             df["vibration_rms"], errors="coerce"
         )
@@ -63,7 +65,7 @@ if uploaded_file is not None:
 
         else:
 
-            # ESTABLISH BASELINE
+            # ESTABLISH NORMAL BASELINE
             baseline = df.head(max(3, len(df) // 2))
 
             normal_vibration = baseline[
@@ -99,7 +101,7 @@ if uploaded_file is not None:
                 normal_temperature + 2 * temperature_std
             )
 
-            # CLASSIFY MACHINE CONDITION
+            # CLASSIFY MACHINE HEALTH
             df["health_status"] = "NORMAL"
 
             warning = (
@@ -116,11 +118,11 @@ if uploaded_file is not None:
 
             df.loc[critical, "health_status"] = "CRITICAL"
 
-            # DISPLAY RESULTS
+            # LATEST MACHINE CONDITION
+            latest = df.iloc[-1]
+
             st.divider()
             st.header("Machine Health Overview")
-
-            latest = df.iloc[-1]
 
             col1, col2, col3 = st.columns(3)
 
@@ -139,34 +141,74 @@ if uploaded_file is not None:
                 latest["health_status"]
             )
 
+            # ENGINEERING ANALYSIS
+            st.subheader("ForgeAI Engineering Analysis")
+
             if latest["health_status"] == "CRITICAL":
-                st.error("CRITICAL: Both indicators exceed their critical thresholds.")
+
+                st.error(
+                    "CRITICAL: Both indicators exceed their critical thresholds."
+                )
+
+                st.write("**Detected observations:**")
+                st.write("- Vibration exceeds its critical threshold.")
+                st.write("- Temperature exceeds its critical threshold.")
+
+                st.write("**Potential investigation areas:**")
+                st.write("1. Inspect bearing condition.")
+                st.write("2. Check lubrication.")
+                st.write("3. Investigate shaft alignment.")
+                st.write("4. Review operating speed and load.")
 
             elif latest["health_status"] == "WARNING":
-                st.warning("WARNING: Unusual machine behaviour detected.")
+
+                st.warning(
+                    "WARNING: Unusual machine behaviour detected."
+                )
+
+                st.write("**Potential investigation areas:**")
+                st.write("- Inspect unusual vibration or temperature.")
+                st.write("- Review operating conditions.")
+                st.write("- Check sensor reliability.")
 
             else:
-                st.success("NORMAL: No threshold exceedance detected.")
 
+                st.success(
+                    "NORMAL: No threshold exceedance detected."
+                )
+
+                st.write(
+                    "Continue routine machine monitoring."
+                )
+
+            st.caption(
+                "ForgeAI provides decision support, not confirmed "
+                "fault diagnosis. All findings require engineering verification."
+            )
+
+            # VIBRATION GRAPH
             st.subheader("Vibration Monitoring")
 
             st.line_chart(
                 df.set_index("hour")[["vibration_rms"]]
             )
 
+            # TEMPERATURE GRAPH
             st.subheader("Temperature Monitoring")
 
             st.line_chart(
                 df.set_index("hour")[["temperature"]]
             )
 
-            st.subheader("Machine Analysis Report")
+            # MACHINE HEALTH HISTORY
+            st.subheader("Machine Health History")
 
             st.dataframe(
                 df,
                 use_container_width=True
             )
 
+            # DOWNLOAD REPORT
             st.download_button(
                 "Download Analysis Report",
                 df.to_csv(index=False),
@@ -174,12 +216,21 @@ if uploaded_file is not None:
                 mime="text/csv"
             )
 
-            st.caption(
-                "Prototype analysis using uploaded data. "
-                "Threshold alerts are not confirmed fault diagnoses."
-            )
-
 else:
 
-    st.info("Upload a CSV file to begin machine analysis.")
-    
+    st.info(
+        "Upload a CSV file to begin machine analysis."
+    )
+
+st.divider()
+
+st.caption(
+    "FORGEAI INDUSTRIAL | Intelligence for the Physical World"
+)
+
+st.caption(
+    "Prototype using uploaded data. Not connected to real industrial equipment."
+            )
+            
+
+            
