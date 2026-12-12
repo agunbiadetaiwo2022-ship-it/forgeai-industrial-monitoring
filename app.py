@@ -8,7 +8,7 @@ st.set_page_config(
     layout="wide"
 )
 
-# TEMPORARY MACHINE REGISTRY
+# INITIALISE MACHINE REGISTRY
 if "machines" not in st.session_state:
     st.session_state.machines = {}
 
@@ -18,7 +18,7 @@ st.write("Industrial Machine Monitoring System")
 
 st.divider()
 
-# REGISTER MACHINES
+# MACHINE REGISTRATION
 st.header("Machine Registration")
 
 with st.form("machine_registration"):
@@ -48,11 +48,13 @@ with st.form("machine_registration"):
             st.error("This Machine ID already exists.")
 
         else:
+
             st.session_state.machines[machine_id] = {
                 "name": machine_name,
                 "type": equipment_type,
                 "location": location,
-                "status": "NOT ANALYSED"
+                "status": "NOT ANALYSED",
+                "analysis": None
             }
 
             st.success("Machine registered successfully!")
@@ -60,21 +62,21 @@ with st.form("machine_registration"):
 
 st.divider()
 
-# DISPLAY MACHINE REGISTRY
+# EQUIPMENT REGISTRY
 st.header("ForgeAI Equipment Registry")
 
 if not st.session_state.machines:
 
-    st.info("No machines registered yet. Register your first machine above.")
+    st.info("Register your first machine to begin.")
 
 else:
 
     registry_data = []
 
-    for machine_id, details in st.session_state.machines.items():
+    for mid, details in st.session_state.machines.items():
 
         registry_data.append({
-            "Machine ID": machine_id,
+            "Machine ID": mid,
             "Machine Name": details["name"],
             "Equipment Type": details["type"],
             "Location": details["location"],
@@ -105,11 +107,11 @@ else:
 
     st.divider()
 
-    # SELECT MACHINE
+    # MACHINE SELECTION
     st.header("Select Machine for Analysis")
 
     selected_id = st.selectbox(
-        "Choose a registered machine",
+        "Choose a machine",
         list(st.session_state.machines.keys())
     )
 
@@ -122,19 +124,21 @@ else:
     st.write("**Equipment Type:**", selected_machine["type"])
     st.write("**Location:**", selected_machine["location"])
 
-    # UPLOAD MACHINE DATA
     st.divider()
-    st.header("Machine Data Upload")
+
+    # INDIVIDUAL MACHINE CSV UPLOAD
+    st.header(f"Data Upload — {selected_id}")
 
     uploaded_file = st.file_uploader(
-        "Upload CSV readings for this machine",
+        f"Upload CSV readings for {selected_id}",
         type=["csv"],
-        key="machine_csv"
+        key=f"machine_csv_{selected_id}"
     )
 
     if uploaded_file is not None:
 
         try:
+
             df = pd.read_csv(uploaded_file)
 
             required_columns = [
@@ -169,7 +173,7 @@ else:
 
                 else:
 
-                    # HEALTHY BASELINE
+                    # BASELINE CONFIGURATION
                     st.header("Healthy Baseline Configuration")
 
                     default_baseline = min(
@@ -178,10 +182,11 @@ else:
                     )
 
                     baseline_count = st.slider(
-                        "Number of healthy baseline readings",
+                        f"Healthy baseline readings for {selected_id}",
                         min_value=3,
                         max_value=len(df) - 1,
-                        value=default_baseline
+                        value=default_baseline,
+                        key=f"baseline_{selected_id}"
                     )
 
                     baseline = df.iloc[:baseline_count]
@@ -237,116 +242,138 @@ else:
                     latest = df.iloc[-1]
                     latest_status = latest["health_status"]
 
-                    # UPDATE REGISTRY
+                    # SAVE THIS MACHINE'S ANALYSIS
+                    report = df.copy()
+
+                    report.insert(0, "machine_id", selected_id)
+                    report.insert(
+                        1, "machine_name", selected_machine["name"]
+                    )
+                    report.insert(
+                        2, "equipment_type", selected_machine["type"]
+                    )
+                    report.insert(
+                        3, "location", selected_machine["location"]
+                    )
+
                     st.session_state.machines[selected_id]["status"] = (
                         latest_status
                     )
 
-                    # HEALTH OVERVIEW
-                    st.divider()
-                    st.header("Machine Health Overview")
-
-                    col1, col2, col3 = st.columns(3)
-
-                    col1.metric(
-                        "Latest Vibration",
-                        round(latest["vibration_rms"], 2)
-                    )
-
-                    col2.metric(
-                        "Latest Temperature",
-                        f"{latest['temperature']:.1f} °C"
-                    )
-
-                    col3.metric(
-                        "Machine Status",
-                        latest_status
-                    )
-
-                    # ENGINEERING ANALYSIS
-                    st.subheader("ForgeAI Engineering Analysis")
-
-                    if latest_status == "CRITICAL":
-
-                        st.error(
-                            "CRITICAL: Both indicators exceed "
-                            "their critical thresholds."
-                        )
-
-                        st.write("Detected observations:")
-                        st.write("- Vibration exceeds its critical threshold.")
-                        st.write("- Temperature exceeds its critical threshold.")
-
-                        st.write("Potential investigation areas:")
-                        st.write("1. Inspect bearing condition.")
-                        st.write("2. Check lubrication.")
-                        st.write("3. Investigate shaft alignment.")
-                        st.write("4. Review operating speed and load.")
-
-                    elif latest_status == "WARNING":
-
-                        st.warning(
-                            "WARNING: Unusual machine behaviour detected."
-                        )
-
-                        st.write("Potential investigation areas:")
-                        st.write("- Inspect unusual vibration or temperature.")
-                        st.write("- Review operating conditions.")
-                        st.write("- Check sensor reliability.")
-
-                    else:
-
-                        st.success(
-                            "NORMAL: No threshold exceedance detected."
-                        )
-
-                        st.write(
-                            "Continue routine machine monitoring."
-                        )
-
-                    st.caption(
-                        "Statistical decision support only. "
-                        "Not a confirmed fault diagnosis or safety limit."
-                    )
-
-                    # GRAPHS
-                    st.subheader("Vibration Monitoring")
-
-                    st.line_chart(
-                        df.set_index("hour")[["vibration_rms"]]
-                    )
-
-                    st.subheader("Temperature Monitoring")
-
-                    st.line_chart(
-                        df.set_index("hour")[["temperature"]]
-                    )
-
-                    # HISTORY
-                    st.subheader("Machine Health History")
-
-                    st.dataframe(
-                        df,
-                        use_container_width=True
-                    )
-
-                    # DOWNLOAD REPORT
-                    report = df.copy()
-
-                    report.insert(0, "machine_id", selected_id)
-                    report.insert(1, "machine_name", selected_machine["name"])
-                    report.insert(2, "equipment_type", selected_machine["type"])
-                    report.insert(3, "location", selected_machine["location"])
-
-                    st.download_button(
-                        "Download Machine Analysis Report",
-                        report.to_csv(index=False),
-                        file_name=f"{selected_id}_analysis_report.csv",
-                        mime="text/csv"
-                    )
+                    st.session_state.machines[selected_id]["analysis"] = {
+                        "report": report,
+                        "vibration": round(latest["vibration_rms"], 2),
+                        "temperature": round(latest["temperature"], 2),
+                        "status": latest_status
+                    }
 
         except Exception as error:
+
             st.error(f"Unable to process this file: {error}")
+
+    # DISPLAY ONLY THE SELECTED MACHINE'S SAVED ANALYSIS
+    analysis = st.session_state.machines[selected_id]["analysis"]
+
+    if analysis is None:
+
+        st.info(
+            f"No analysis available for {selected_id}. "
+            "Upload its machine data to begin."
+        )
+
+    else:
+
+        st.divider()
+        st.header(f"Machine Health Overview — {selected_id}")
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Latest Vibration",
+            analysis["vibration"]
+        )
+
+        col2.metric(
+            "Latest Temperature",
+            f'{analysis["temperature"]:.1f} °C'
+        )
+
+        col3.metric(
+            "Machine Status",
+            analysis["status"]
+        )
+
+        # ENGINEERING ANALYSIS
+        st.subheader("ForgeAI Engineering Analysis")
+
+        if analysis["status"] == "CRITICAL":
+
+            st.error(
+                "CRITICAL: Both indicators exceed their "
+                "critical thresholds."
+            )
+
+            st.write("Detected observations:")
+            st.write("- Vibration exceeds its critical threshold.")
+            st.write("- Temperature exceeds its critical threshold.")
+
+            st.write("Potential investigation areas:")
+            st.write("1. Inspect bearing condition.")
+            st.write("2. Check lubrication.")
+            st.write("3. Investigate shaft alignment.")
+            st.write("4. Review operating speed and load.")
+
+        elif analysis["status"] == "WARNING":
+
+            st.warning("WARNING: Unusual machine behaviour detected.")
+
+            st.write("Potential investigation areas:")
+            st.write("- Inspect unusual vibration or temperature.")
+            st.write("- Review operating conditions.")
+            st.write("- Check sensor reliability.")
+
+        else:
+
+            st.success(
+                "NORMAL: No threshold exceedance detected."
+            )
+
+            st.write("Continue routine machine monitoring.")
+
+        st.caption(
+            "Statistical decision support only. "
+            "Not a confirmed fault diagnosis or safety limit."
+        )
+
+        # GRAPHS
+        st.subheader("Vibration Monitoring")
+
+        st.line_chart(
+            analysis["report"].set_index("hour")[["vibration_rms"]]
+        )
+
+        st.subheader("Temperature Monitoring")
+
+        st.line_chart(
+            analysis["report"].set_index("hour")[["temperature"]]
+        )
+
+        # MACHINE HISTORY
+        st.subheader("Machine Health History")
+
+        st.dataframe(
+            analysis["report"],
+            use_container_width=True
+        )
+
+        # DOWNLOAD REPORT
+        st.download_button(
+            "Download Machine Analysis Report",
+            analysis["report"].to_csv(index=False),
+            file_name=f"{selected_id}_analysis_report.csv",
+            mime="text/csv",
+            key=f"download_{selected_id}"
+        )
 
 st.divider()
 
@@ -356,8 +383,8 @@ st.caption(
 
 st.caption(
     "Prototype using uploaded data. Not connected to real equipment."
-)
-
+    )
+        
 
             
 
