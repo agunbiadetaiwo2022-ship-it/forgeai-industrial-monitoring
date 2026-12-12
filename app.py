@@ -2,7 +2,6 @@
 import streamlit as st
 import pandas as pd
 import sqlite3
-import json
 from io import StringIO
 
 st.set_page_config(
@@ -11,14 +10,16 @@ st.set_page_config(
     layout="wide"
 )
 
-# DATABASE CONNECTION
-
 DB_NAME = "forgeai.db"
 
+
+# DATABASE CONNECTION
 
 def get_connection():
     return sqlite3.connect(DB_NAME)
 
+
+# CREATE DATABASE TABLES
 
 def setup_database():
 
@@ -40,6 +41,20 @@ def setup_database():
             vibration REAL,
             temperature REAL,
             status TEXT,
+            report_csv TEXT,
+            FOREIGN KEY(machine_id) REFERENCES machines(machine_id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS analysis_history (
+            analysis_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            machine_id TEXT NOT NULL,
+            analyzed_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            vibration REAL,
+            temperature REAL,
+            status TEXT,
+            baseline_count INTEGER,
             report_csv TEXT,
             FOREIGN KEY(machine_id) REFERENCES machines(machine_id)
         )
@@ -81,10 +96,21 @@ def get_analysis(machine_id):
     return result.iloc[0]
 
 
-def save_analysis(machine_id, vibration, temperature, status, report_csv):
+# SAVE LATEST AND HISTORICAL ANALYSIS
+
+def save_analysis(
+    machine_id,
+    vibration,
+    temperature,
+    status,
+    baseline_count,
+    report_csv
+):
 
     conn = get_connection()
     cursor = conn.cursor()
+
+    # UPDATE LATEST ANALYSIS
 
     cursor.execute("""
         INSERT OR REPLACE INTO analyses
@@ -98,11 +124,60 @@ def save_analysis(machine_id, vibration, temperature, status, report_csv):
         report_csv
     ))
 
+    # ADD A NEW HISTORICAL RECORD
+
+    cursor.execute("""
+        INSERT INTO analysis_history
+        (
+            machine_id,
+            vibration,
+            temperature,
+            status,
+            baseline_count,
+            report_csv
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (
+        machine_id,
+        vibration,
+        temperature,
+        status,
+        baseline_count,
+        report_csv
+    ))
+
     conn.commit()
     conn.close()
 
 
+# RETRIEVE MACHINE HISTORY
+
+def get_history(machine_id):
+
+    conn = get_connection()
+
+    history = pd.read_sql_query("""
+        SELECT
+            analysis_id,
+            analyzed_at,
+            vibration,
+            temperature,
+            status,
+            baseline_count
+        FROM analysis_history
+        WHERE machine_id = ?
+        ORDER BY analysis_id ASC
+    """, conn, params=(machine_id,))
+
+    conn.close()
+
+    return history
+
+
+# START DATABASE
+
 setup_database()
+
 
 # APP TITLE
 
@@ -111,6 +186,7 @@ st.subheader("Intelligence for the Physical World")
 st.write("Industrial Machine Monitoring System")
 
 st.divider()
+
 
 # MACHINE REGISTRATION
 
@@ -168,7 +244,8 @@ with st.form("machine_registration"):
 
                 st.error("This Machine ID already exists.")
 
-# MACHINE REGISTRY
+
+# EQUIPMENT REGISTRY
 
 st.divider()
 st.header("ForgeAI Equipment Registry")
@@ -177,7 +254,7 @@ machines = get_machines()
 
 if machines.empty:
 
-    st.info("No machines registered yet. Register your first machine.")
+    st.info("Register your first machine to begin.")
 
 else:
 
@@ -199,7 +276,10 @@ else:
 
     col1, col2 = st.columns(2)
 
-    col1.metric("Registered Machines", len(machines))
+    col1.metric(
+        "Registered Machines",
+        len(machines)
+    )
 
     col2.metric(
         "Machines Requiring Analysis",
@@ -213,9 +293,10 @@ else:
 
     st.divider()
 
-    # MACHINE SELECTION
 
-    st.header("Select Machine for Analysis")
+    # SELECT MACHINE
+
+    st.header("Select Machine")
 
     selected_id = st.selectbox(
         "Choose a machine",
@@ -226,16 +307,18 @@ else:
         machines["machine_id"] == selected_id
     ].iloc[0]
 
-    st.subheader("Selected Machine Profile")
+    st.subheader("Machine Profile")
 
     st.write("**Machine ID:**", selected_id)
     st.write("**Machine Name:**", selected_machine["machine_name"])
     st.write("**Equipment Type:**", selected_machine["equipment_type"])
     st.write("**Location:**", selected_machine["location"])
 
-    # MACHINE DATA UPLOAD
+
+    # UPLOAD DATA
 
     st.divider()
+
     st.header(f"Machine Data Upload — {selected_id}")
 
     uploaded_file = st.file_uploader(
@@ -282,8 +365,6 @@ else:
 
                 else:
 
-                    # HEALTHY BASELINE
-
                     st.header("Healthy Baseline Configuration")
 
                     default_baseline = min(
@@ -299,109 +380,127 @@ else:
                         key=f"baseline_{selected_id}"
                     )
 
-                    baseline = df.iloc[:baseline_count]
-
-                    normal_vibration = baseline[
-                        "vibration_rms"
-                    ].mean()
-
-                    vibration_std = baseline[
-                        "vibration_rms"
-                    ].std()
-
-                    normal_temperature = baseline[
-                        "temperature"
-                    ].mean()
-
-                    temperature_std = baseline[
-                        "temperature"
-                    ].std()
-
-                    vibration_warning = (
-                        normal_vibration + vibration_std
+                    st.info(
+                        "Choose readings from a period confirmed "
+                        "to represent healthy machine operation."
                     )
 
-                    vibration_critical = (
-                        normal_vibration + 2 * vibration_std
-                    )
+                    # ANALYSE MACHINE BUTTON
 
-                    temperature_warning = (
-                        normal_temperature + temperature_std
-                    )
+                    if st.button(
+                        f"Analyse and Save — {selected_id}",
+                        key=f"analyse_{selected_id}"
+                    ):
 
-                    temperature_critical = (
-                        normal_temperature + 2 * temperature_std
-                    )
+                        baseline = df.iloc[:baseline_count]
 
-                    # HEALTH CLASSIFICATION
+                        normal_vibration = baseline[
+                            "vibration_rms"
+                        ].mean()
 
-                    df["health_status"] = "NORMAL"
+                        vibration_std = baseline[
+                            "vibration_rms"
+                        ].std()
 
-                    warning = (
-                        (df["vibration_rms"] > vibration_warning) |
-                        (df["temperature"] > temperature_warning)
-                    )
+                        normal_temperature = baseline[
+                            "temperature"
+                        ].mean()
 
-                    critical = (
-                        (df["vibration_rms"] > vibration_critical) &
-                        (df["temperature"] > temperature_critical)
-                    )
+                        temperature_std = baseline[
+                            "temperature"
+                        ].std()
 
-                    df.loc[warning, "health_status"] = "WARNING"
-                    df.loc[critical, "health_status"] = "CRITICAL"
+                        vibration_warning = (
+                            normal_vibration + vibration_std
+                        )
 
-                    latest = df.iloc[-1]
+                        vibration_critical = (
+                            normal_vibration + 2 * vibration_std
+                        )
 
-                    # PREPARE REPORT
+                        temperature_warning = (
+                            normal_temperature + temperature_std
+                        )
 
-                    report = df.copy()
+                        temperature_critical = (
+                            normal_temperature + 2 * temperature_std
+                        )
 
-                    report.insert(0, "machine_id", selected_id)
-                    report.insert(
-                        1, "machine_name",
-                        selected_machine["machine_name"]
-                    )
-                    report.insert(
-                        2, "equipment_type",
-                        selected_machine["equipment_type"]
-                    )
-                    report.insert(
-                        3, "location",
-                        selected_machine["location"]
-                    )
+                        # CLASSIFY MACHINE
 
-                    report_csv = report.to_csv(index=False)
+                        df["health_status"] = "NORMAL"
 
-                    # SAVE TO DATABASE
+                        warning = (
+                            (df["vibration_rms"] > vibration_warning) |
+                            (df["temperature"] > temperature_warning)
+                        )
 
-                    save_analysis(
-                        selected_id,
-                        float(latest["vibration_rms"]),
-                        float(latest["temperature"]),
-                        latest["health_status"],
-                        report_csv
-                    )
+                        critical = (
+                            (df["vibration_rms"] > vibration_critical) &
+                            (df["temperature"] > temperature_critical)
+                        )
 
-                    st.success("Machine analysis saved to the database.")
+                        df.loc[warning, "health_status"] = "WARNING"
+                        df.loc[critical, "health_status"] = "CRITICAL"
 
-        except Exception as error:
+                        latest = df.iloc[-1]
 
-            st.error(f"Unable to process this file: {error}")
+                        # PREPARE REPORT
 
-    # LOAD SAVED ANALYSIS FOR SELECTED MACHINE
+                        report = df.copy()
+
+                        report.insert(0, "machine_id", selected_id)
+
+                        report.insert(
+                            1,
+                            "machine_name",
+                            selected_machine["machine_name"]
+                        )
+
+                        report.insert(
+                            2,
+                            "equipment_type",
+                            selected_machine["equipment_type"]
+                        )
+
+                        report.insert(
+                            3,
+                            "location",
+                            selected_machine["location"]
+                        )
+
+                        report_csv = report.to_csv(index=False)
+
+                        # SAVE BOTH LATEST AND HISTORY
+
+                        save_analysis(
+                            selected_id,
+                            float(latest["vibration_rms"]),
+                            float(latest["temperature"]),
+                            latest["health_status"],
+                            baseline_count,
+                            report_csv
+                        )
+
+                        st.success(
+                            "Analysis completed and historical record saved!"
+                        )
+
+                        st.rerun()
+
+
+    # LATEST MACHINE ANALYSIS
 
     analysis = get_analysis(selected_id)
 
     if analysis is None:
 
-        st.info(
-            f"No saved analysis for {selected_id}. "
-            "Upload its machine readings to begin."
-        )
+        st.info("No analysis has been saved for this machine yet.")
 
     else:
 
         st.divider()
+
         st.header(f"Machine Health Overview — {selected_id}")
 
         col1, col2, col3 = st.columns(3)
@@ -420,8 +519,6 @@ else:
             "Machine Status",
             analysis["status"]
         )
-
-        # ENGINEERING ANALYSIS
 
         st.subheader("ForgeAI Engineering Analysis")
 
@@ -453,9 +550,7 @@ else:
 
         else:
 
-            st.success(
-                "NORMAL: No threshold exceedance detected."
-            )
+            st.success("NORMAL: No threshold exceedance detected.")
 
             st.write("Continue routine machine monitoring.")
 
@@ -464,13 +559,11 @@ else:
             "Not a confirmed fault diagnosis or safety limit."
         )
 
-        # SAVED REPORT
-
         saved_report = pd.read_csv(
             StringIO(analysis["report_csv"])
         )
 
-        st.subheader("Machine Health History")
+        st.subheader("Latest Machine Readings")
 
         st.dataframe(
             saved_report,
@@ -478,12 +571,82 @@ else:
         )
 
         st.download_button(
-            "Download Machine Analysis Report",
+            "Download Latest Analysis Report",
             analysis["report_csv"],
-            file_name=f"{selected_id}_analysis_report.csv",
+            file_name=f"{selected_id}_latest_report.csv",
             mime="text/csv",
             key=f"download_{selected_id}"
         )
+
+
+    # HISTORICAL MACHINE INTELLIGENCE
+
+    st.divider()
+
+    st.header(f"Historical Machine Intelligence — {selected_id}")
+
+    history = get_history(selected_id)
+
+    if history.empty:
+
+        st.info(
+            "No historical analyses available yet. "
+            "Analyse this machine to create its first record."
+        )
+
+    else:
+
+        st.metric(
+            "Total Saved Analyses",
+            len(history)
+        )
+
+        st.subheader("Analysis History")
+
+        st.dataframe(
+            history,
+            use_container_width=True
+        )
+
+        # VIBRATION TREND
+
+        st.subheader("Historical Vibration Trend")
+
+        st.line_chart(
+            history.set_index("analysis_id")[["vibration"]]
+        )
+
+        # TEMPERATURE TREND
+
+        st.subheader("Historical Temperature Trend")
+
+        st.line_chart(
+            history.set_index("analysis_id")[["temperature"]]
+        )
+
+        # STATUS HISTORY
+
+        st.subheader("Historical Machine Status")
+
+        st.dataframe(
+            history[[
+                "analysis_id",
+                "analyzed_at",
+                "status"
+            ]],
+            use_container_width=True
+        )
+
+        # DOWNLOAD HISTORY
+
+        st.download_button(
+            "Download Complete Machine History",
+            history.to_csv(index=False),
+            file_name=f"{selected_id}_historical_records.csv",
+            mime="text/csv",
+            key=f"history_download_{selected_id}"
+        )
+
 
 st.divider()
 
@@ -492,8 +655,9 @@ st.caption(
 )
 
 st.caption(
-    "Prototype using uploaded data. Not connected to real equipment."
-                )
+    "Prototype using uploaded data. Not connected to real industrial equipment."
+    )
+    
             
 
             
