@@ -1,6 +1,9 @@
 
 import streamlit as st
 import pandas as pd
+import sqlite3
+import json
+from io import StringIO
 
 st.set_page_config(
     page_title="ForgeAI Industrial",
@@ -8,9 +11,100 @@ st.set_page_config(
     layout="wide"
 )
 
-# INITIALISE MACHINE REGISTRY
-if "machines" not in st.session_state:
-    st.session_state.machines = {}
+# DATABASE CONNECTION
+
+DB_NAME = "forgeai.db"
+
+
+def get_connection():
+    return sqlite3.connect(DB_NAME)
+
+
+def setup_database():
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS machines (
+            machine_id TEXT PRIMARY KEY,
+            machine_name TEXT NOT NULL,
+            equipment_type TEXT NOT NULL,
+            location TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS analyses (
+            machine_id TEXT PRIMARY KEY,
+            vibration REAL,
+            temperature REAL,
+            status TEXT,
+            report_csv TEXT,
+            FOREIGN KEY(machine_id) REFERENCES machines(machine_id)
+        )
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+def get_machines():
+
+    conn = get_connection()
+
+    machines = pd.read_sql_query(
+        "SELECT * FROM machines",
+        conn
+    )
+
+    conn.close()
+
+    return machines
+
+
+def get_analysis(machine_id):
+
+    conn = get_connection()
+
+    result = pd.read_sql_query(
+        "SELECT * FROM analyses WHERE machine_id = ?",
+        conn,
+        params=(machine_id,)
+    )
+
+    conn.close()
+
+    if result.empty:
+        return None
+
+    return result.iloc[0]
+
+
+def save_analysis(machine_id, vibration, temperature, status, report_csv):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        INSERT OR REPLACE INTO analyses
+        (machine_id, vibration, temperature, status, report_csv)
+        VALUES (?, ?, ?, ?, ?)
+    """, (
+        machine_id,
+        vibration,
+        temperature,
+        status,
+        report_csv
+    ))
+
+    conn.commit()
+    conn.close()
+
+
+setup_database()
+
+# APP TITLE
 
 st.title("⚙️ FORGEAI INDUSTRIAL")
 st.subheader("Intelligence for the Physical World")
@@ -19,6 +113,7 @@ st.write("Industrial Machine Monitoring System")
 st.divider()
 
 # MACHINE REGISTRATION
+
 st.header("Machine Registration")
 
 with st.form("machine_registration"):
@@ -42,97 +137,111 @@ with st.form("machine_registration"):
         location = location.strip()
 
         if not machine_id or not machine_name or not location:
-            st.error("Please complete all machine details.")
 
-        elif machine_id in st.session_state.machines:
-            st.error("This Machine ID already exists.")
+            st.error("Please complete all machine details.")
 
         else:
 
-            st.session_state.machines[machine_id] = {
-                "name": machine_name,
-                "type": equipment_type,
-                "location": location,
-                "status": "NOT ANALYSED",
-                "analysis": None
-            }
+            try:
 
-            st.success("Machine registered successfully!")
-            st.rerun()
+                conn = get_connection()
+                cursor = conn.cursor()
+
+                cursor.execute("""
+                    INSERT INTO machines
+                    (machine_id, machine_name, equipment_type, location)
+                    VALUES (?, ?, ?, ?)
+                """, (
+                    machine_id,
+                    machine_name,
+                    equipment_type,
+                    location
+                ))
+
+                conn.commit()
+                conn.close()
+
+                st.success("Machine registered successfully!")
+                st.rerun()
+
+            except sqlite3.IntegrityError:
+
+                st.error("This Machine ID already exists.")
+
+# MACHINE REGISTRY
 
 st.divider()
-
-# EQUIPMENT REGISTRY
 st.header("ForgeAI Equipment Registry")
 
-if not st.session_state.machines:
+machines = get_machines()
 
-    st.info("Register your first machine to begin.")
+if machines.empty:
+
+    st.info("No machines registered yet. Register your first machine.")
 
 else:
 
-    registry_data = []
+    conn = get_connection()
 
-    for mid, details in st.session_state.machines.items():
+    registry = pd.read_sql_query("""
+        SELECT
+            m.machine_id AS 'Machine ID',
+            m.machine_name AS 'Machine Name',
+            m.equipment_type AS 'Equipment Type',
+            m.location AS 'Location',
+            COALESCE(a.status, 'NOT ANALYSED') AS 'Latest Status'
+        FROM machines m
+        LEFT JOIN analyses a
+        ON m.machine_id = a.machine_id
+    """, conn)
 
-        registry_data.append({
-            "Machine ID": mid,
-            "Machine Name": details["name"],
-            "Equipment Type": details["type"],
-            "Location": details["location"],
-            "Latest Status": details["status"]
-        })
-
-    registry_df = pd.DataFrame(registry_data)
+    conn.close()
 
     col1, col2 = st.columns(2)
 
-    col1.metric(
-        "Registered Machines",
-        len(st.session_state.machines)
-    )
+    col1.metric("Registered Machines", len(machines))
 
     col2.metric(
         "Machines Requiring Analysis",
-        sum(
-            1 for details in st.session_state.machines.values()
-            if details["status"] == "NOT ANALYSED"
-        )
+        sum(registry["Latest Status"] == "NOT ANALYSED")
     )
 
     st.dataframe(
-        registry_df,
+        registry,
         use_container_width=True
     )
 
     st.divider()
 
     # MACHINE SELECTION
+
     st.header("Select Machine for Analysis")
 
     selected_id = st.selectbox(
         "Choose a machine",
-        list(st.session_state.machines.keys())
+        machines["machine_id"].tolist()
     )
 
-    selected_machine = st.session_state.machines[selected_id]
+    selected_machine = machines[
+        machines["machine_id"] == selected_id
+    ].iloc[0]
 
     st.subheader("Selected Machine Profile")
 
     st.write("**Machine ID:**", selected_id)
-    st.write("**Machine Name:**", selected_machine["name"])
-    st.write("**Equipment Type:**", selected_machine["type"])
+    st.write("**Machine Name:**", selected_machine["machine_name"])
+    st.write("**Equipment Type:**", selected_machine["equipment_type"])
     st.write("**Location:**", selected_machine["location"])
 
-    st.divider()
+    # MACHINE DATA UPLOAD
 
-    # INDIVIDUAL MACHINE CSV UPLOAD
-    st.header(f"Data Upload — {selected_id}")
+    st.divider()
+    st.header(f"Machine Data Upload — {selected_id}")
 
     uploaded_file = st.file_uploader(
         f"Upload CSV readings for {selected_id}",
         type=["csv"],
-        key=f"machine_csv_{selected_id}"
+        key=f"upload_{selected_id}"
     )
 
     if uploaded_file is not None:
@@ -173,7 +282,8 @@ else:
 
                 else:
 
-                    # BASELINE CONFIGURATION
+                    # HEALTHY BASELINE
+
                     st.header("Healthy Baseline Configuration")
 
                     default_baseline = min(
@@ -182,7 +292,7 @@ else:
                     )
 
                     baseline_count = st.slider(
-                        f"Healthy baseline readings for {selected_id}",
+                        "Number of healthy baseline readings",
                         min_value=3,
                         max_value=len(df) - 1,
                         value=default_baseline,
@@ -223,7 +333,8 @@ else:
                         normal_temperature + 2 * temperature_std
                     )
 
-                    # MACHINE CLASSIFICATION
+                    # HEALTH CLASSIFICATION
+
                     df["health_status"] = "NORMAL"
 
                     warning = (
@@ -240,45 +351,52 @@ else:
                     df.loc[critical, "health_status"] = "CRITICAL"
 
                     latest = df.iloc[-1]
-                    latest_status = latest["health_status"]
 
-                    # SAVE THIS MACHINE'S ANALYSIS
+                    # PREPARE REPORT
+
                     report = df.copy()
 
                     report.insert(0, "machine_id", selected_id)
                     report.insert(
-                        1, "machine_name", selected_machine["name"]
+                        1, "machine_name",
+                        selected_machine["machine_name"]
                     )
                     report.insert(
-                        2, "equipment_type", selected_machine["type"]
+                        2, "equipment_type",
+                        selected_machine["equipment_type"]
                     )
                     report.insert(
-                        3, "location", selected_machine["location"]
+                        3, "location",
+                        selected_machine["location"]
                     )
 
-                    st.session_state.machines[selected_id]["status"] = (
-                        latest_status
+                    report_csv = report.to_csv(index=False)
+
+                    # SAVE TO DATABASE
+
+                    save_analysis(
+                        selected_id,
+                        float(latest["vibration_rms"]),
+                        float(latest["temperature"]),
+                        latest["health_status"],
+                        report_csv
                     )
 
-                    st.session_state.machines[selected_id]["analysis"] = {
-                        "report": report,
-                        "vibration": round(latest["vibration_rms"], 2),
-                        "temperature": round(latest["temperature"], 2),
-                        "status": latest_status
-                    }
+                    st.success("Machine analysis saved to the database.")
 
         except Exception as error:
 
             st.error(f"Unable to process this file: {error}")
 
-    # DISPLAY ONLY THE SELECTED MACHINE'S SAVED ANALYSIS
-    analysis = st.session_state.machines[selected_id]["analysis"]
+    # LOAD SAVED ANALYSIS FOR SELECTED MACHINE
+
+    analysis = get_analysis(selected_id)
 
     if analysis is None:
 
         st.info(
-            f"No analysis available for {selected_id}. "
-            "Upload its machine data to begin."
+            f"No saved analysis for {selected_id}. "
+            "Upload its machine readings to begin."
         )
 
     else:
@@ -290,7 +408,7 @@ else:
 
         col1.metric(
             "Latest Vibration",
-            analysis["vibration"]
+            round(analysis["vibration"], 2)
         )
 
         col2.metric(
@@ -304,6 +422,7 @@ else:
         )
 
         # ENGINEERING ANALYSIS
+
         st.subheader("ForgeAI Engineering Analysis")
 
         if analysis["status"] == "CRITICAL":
@@ -345,31 +464,22 @@ else:
             "Not a confirmed fault diagnosis or safety limit."
         )
 
-        # GRAPHS
-        st.subheader("Vibration Monitoring")
+        # SAVED REPORT
 
-        st.line_chart(
-            analysis["report"].set_index("hour")[["vibration_rms"]]
+        saved_report = pd.read_csv(
+            StringIO(analysis["report_csv"])
         )
 
-        st.subheader("Temperature Monitoring")
-
-        st.line_chart(
-            analysis["report"].set_index("hour")[["temperature"]]
-        )
-
-        # MACHINE HISTORY
         st.subheader("Machine Health History")
 
         st.dataframe(
-            analysis["report"],
+            saved_report,
             use_container_width=True
         )
 
-        # DOWNLOAD REPORT
         st.download_button(
             "Download Machine Analysis Report",
-            analysis["report"].to_csv(index=False),
+            analysis["report_csv"],
             file_name=f"{selected_id}_analysis_report.csv",
             mime="text/csv",
             key=f"download_{selected_id}"
@@ -383,8 +493,8 @@ st.caption(
 
 st.caption(
     "Prototype using uploaded data. Not connected to real equipment."
-    )
-        
+                )
+            
 
             
 
