@@ -648,6 +648,146 @@ st.caption(
 st.caption(
     "Prototype using uploaded data. Not connected to real industrial equipment."
     )
+      
+# ==========================================
+# DAY 15: FLEET-WIDE MACHINE INTELLIGENCE
+# ==========================================
+
+st.divider()
+st.header("🏭 ForgeAI Fleet Intelligence")
+
+st.write(
+    "Compare the latest recorded condition of all registered machines."
+)
+
+try:
+    conn = get_connection()
+
+    fleet = pd.read_sql_query("""
+        SELECT
+            m.machine_id,
+            m.machine_name,
+            m.equipment_type,
+            m.location,
+            a.vibration,
+            a.temperature,
+            a.status
+        FROM machines m
+        LEFT JOIN analyses a
+        ON m.machine_id = a.machine_id
+    """, conn)
+
+    conn.close()
+
+    if fleet.empty:
+        st.info("No machines have been registered yet.")
+
+    else:
+        # Fleet-wide totals
+        total = len(fleet)
+
+        critical = (
+            fleet["status"] == "CRITICAL"
+        ).sum()
+
+        warning = (
+            fleet["status"] == "WARNING"
+        ).sum()
+
+        normal = (
+            fleet["status"] == "NORMAL"
+        ).sum()
+
+        st.subheader("Fleet Health Summary")
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("Total Machines", total)
+        col2.metric("Normal", int(normal))
+        col3.metric("Warning", int(warning))
+        col4.metric("Critical", int(critical))
+
+        st.divider()
+
+        # Machine comparison
+        st.subheader("Machine Comparison")
+
+        st.dataframe(
+            fleet,
+            width="stretch",
+            hide_index=True
+        )
+
+        # Vibration comparison
+        st.subheader("Vibration Comparison")
+
+        vibration_data = fleet.dropna(
+            subset=["vibration"]
+        )
+
+        if not vibration_data.empty:
+            st.bar_chart(
+                vibration_data.set_index("machine_name")[
+                    ["vibration"]
+                ]
+            )
+
+        # Temperature comparison
+        st.subheader("Temperature Comparison")
+
+        temperature_data = fleet.dropna(
+            subset=["temperature"]
+        )
+
+        if not temperature_data.empty:
+            st.bar_chart(
+                temperature_data.set_index("machine_name")[
+                    ["temperature"]
+                ]
+            )
+
+        # Investigation priority
+        st.subheader("Investigation Priority")
+
+        priority_order = {
+            "CRITICAL": 0,
+            "WARNING": 1,
+            "NORMAL": 2
+        }
+
+        fleet["priority"] = fleet["status"].map(
+            priority_order
+        ).fillna(3)
+
+        ranked = fleet.sort_values(
+            by=["priority", "vibration"],
+            ascending=[True, False],
+            na_position="last"
+        )
+
+        st.dataframe(
+            ranked[
+                [
+                    "machine_id",
+                    "machine_name",
+                    "equipment_type",
+                    "vibration",
+                    "temperature",
+                    "status"
+                ]
+            ],
+            width="stretch",
+            hide_index=True
+        )
+
+        st.caption(
+            "Priority is based on the latest recorded status "
+            "and vibration reading. It is an investigation aid, "
+            "not a confirmed fault diagnosis or safety assessment."
+        )
+
+except Exception as e:
+    st.error(f"Fleet intelligence error: {e}")
         
     
             
