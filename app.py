@@ -11,6 +11,33 @@ st.set_page_config(
 st.title("⚙️ FORGEAI INDUSTRIAL")
 st.subheader("Intelligence for the Physical World")
 st.write("Industrial Machine Monitoring System")
+
+st.divider()
+
+# MACHINE IDENTITY
+
+st.header("Machine Identity")
+
+machine_id = st.text_input(
+    "Machine ID",
+    value="PUMP-001"
+)
+
+machine_name = st.text_input(
+    "Machine Name",
+    value="Cooling Water Pump"
+)
+
+equipment_type = st.selectbox(
+    "Equipment Type",
+    ["Pump", "Electric Motor", "Gearbox", "Compressor", "Other"]
+)
+
+location = st.text_input(
+    "Operating Location",
+    value="Production Area A"
+)
+
 st.divider()
 
 st.header("Machine Data Upload")
@@ -31,11 +58,13 @@ if uploaded_file is not None:
     ]
 
     if not all(column in df.columns for column in required_columns):
+
         st.error(
             "Your CSV must contain: hour, vibration_rms, temperature"
         )
 
     else:
+
         df["vibration_rms"] = pd.to_numeric(
             df["vibration_rms"], errors="coerce"
         )
@@ -49,17 +78,12 @@ if uploaded_file is not None:
         ).reset_index(drop=True)
 
         if len(df) < 5:
+
             st.error("At least 5 valid readings are required.")
 
         else:
 
-            st.divider()
             st.header("Healthy Baseline Configuration")
-
-            st.write(
-                "Select how many initial readings represent "
-                "a known healthy operating period."
-            )
 
             default_baseline = min(
                 max(3, len(df) // 2),
@@ -74,16 +98,6 @@ if uploaded_file is not None:
             )
 
             baseline = df.iloc[:baseline_count]
-
-            st.write("Selected baseline readings:")
-            st.dataframe(baseline)
-
-            st.info(
-                "Only select readings from a period when the "
-                "machine was confirmed to be operating normally."
-            )
-
-            # CALCULATE HEALTHY BASELINE
 
             normal_vibration = baseline[
                 "vibration_rms"
@@ -101,8 +115,6 @@ if uploaded_file is not None:
                 "temperature"
             ].std()
 
-            # CALCULATE THRESHOLDS
-
             vibration_warning = (
                 normal_vibration + vibration_std
             )
@@ -118,22 +130,6 @@ if uploaded_file is not None:
             temperature_critical = (
                 normal_temperature + 2 * temperature_std
             )
-
-            st.subheader("Baseline Results")
-
-            col1, col2 = st.columns(2)
-
-            col1.metric(
-                "Normal Vibration Average",
-                round(normal_vibration, 3)
-            )
-
-            col2.metric(
-                "Normal Temperature Average",
-                f"{normal_temperature:.2f} °C"
-            )
-
-            # CLASSIFY MACHINE HEALTH
 
             df["health_status"] = "NORMAL"
 
@@ -152,7 +148,21 @@ if uploaded_file is not None:
 
             latest = df.iloc[-1]
 
+            # MACHINE PROFILE
+
             st.divider()
+            st.header("Machine Profile")
+
+            col1, col2 = st.columns(2)
+
+            col1.metric("Machine ID", machine_id or "Not entered")
+            col2.metric("Equipment Type", equipment_type)
+
+            st.write("**Machine Name:**", machine_name)
+            st.write("**Operating Location:**", location)
+
+            # HEALTH OVERVIEW
+
             st.header("Machine Health Overview")
 
             col1, col2, col3 = st.columns(3)
@@ -215,19 +225,20 @@ if uploaded_file is not None:
                 )
 
             st.caption(
-                "These are statistical indicators, not confirmed "
-                "fault diagnoses or equipment safety limits. "
-                "Engineering verification is required."
+                "ForgeAI provides statistical decision support, "
+                "not confirmed fault diagnosis."
             )
 
             # GRAPHS
 
             st.subheader("Vibration Monitoring")
+
             st.line_chart(
                 df.set_index("hour")[["vibration_rms"]]
             )
 
             st.subheader("Temperature Monitoring")
+
             st.line_chart(
                 df.set_index("hour")[["temperature"]]
             )
@@ -235,18 +246,30 @@ if uploaded_file is not None:
             # HISTORY
 
             st.subheader("Machine Health History")
-            st.dataframe(df, use_container_width=True)
+
+            st.dataframe(
+                df,
+                use_container_width=True
+            )
 
             # REPORT
 
+            report = df.copy()
+
+            report.insert(0, "machine_id", machine_id)
+            report.insert(1, "machine_name", machine_name)
+            report.insert(2, "equipment_type", equipment_type)
+            report.insert(3, "location", location)
+
             st.download_button(
-                "Download Analysis Report",
-                df.to_csv(index=False),
+                "Download Machine Analysis Report",
+                report.to_csv(index=False),
                 file_name="forgeai_machine_report.csv",
                 mime="text/csv"
             )
 
 else:
+
     st.info("Upload a CSV file to begin machine analysis.")
 
 st.divider()
@@ -257,8 +280,8 @@ st.caption(
 
 st.caption(
     "Prototype using uploaded data. Not connected to real equipment."
-        )
-            
+)
+
             
 
             
