@@ -773,6 +773,6 @@ else:
 # ==========================================
 # DAY 15: FLEET-WIDE MACHINE INTELL
 
-            st.success("FLEET SECTION REACHED")
+            
 
             
