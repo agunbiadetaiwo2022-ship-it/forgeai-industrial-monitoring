@@ -80,13 +80,11 @@ def get_machines():
 
 def get_analysis(machine_id):
     conn = get_connection()
-
     data = pd.read_sql_query(
         "SELECT * FROM analyses WHERE machine_id = ?",
         conn,
         params=(machine_id,)
     )
-
     conn.close()
 
     if data.empty:
@@ -97,7 +95,6 @@ def get_analysis(machine_id):
 
 def get_history(machine_id):
     conn = get_connection()
-
     data = pd.read_sql_query("""
         SELECT
             analysis_id,
@@ -110,7 +107,6 @@ def get_history(machine_id):
         WHERE machine_id = ?
         ORDER BY analysis_id DESC
     """, conn, params=(machine_id,))
-
     conn.close()
     return data
 
@@ -172,7 +168,6 @@ def save_analysis(
 
 def get_fleet_data():
     conn = get_connection()
-
     data = pd.read_sql_query("""
         SELECT
             m.machine_id AS 'Machine ID',
@@ -187,7 +182,6 @@ def get_fleet_data():
         ON m.machine_id = a.machine_id
         ORDER BY m.machine_name
     """, conn)
-
     conn.close()
     return data
 
@@ -197,7 +191,6 @@ def get_fleet_data():
 # ==========================================
 
 def detect_trend(values):
-
     values = pd.to_numeric(
         values,
         errors="coerce"
@@ -207,7 +200,6 @@ def detect_trend(values):
         return "INSUFFICIENT DATA", None
 
     midpoint = len(values) // 2
-
     first = values.iloc[:midpoint].mean()
     second = values.iloc[midpoint:].mean()
 
@@ -227,22 +219,18 @@ def detect_trend(values):
 
 
 def analyse_readings(df, baseline_count):
-
     df = df.copy()
-
     baseline = df.iloc[:baseline_count]
 
     vibration_mean = baseline["vibration_rms"].mean()
     vibration_std = baseline["vibration_rms"].std()
-
     temperature_mean = baseline["temperature"].mean()
     temperature_std = baseline["temperature"].std()
 
     vibration_warning = vibration_mean + vibration_std
-    vibration_critical = vibration_mean + 2 * vibration_std
-
+    vibration_critical = vibration_mean + (2 * vibration_std)
     temperature_warning = temperature_mean + temperature_std
-    temperature_critical = temperature_mean + 2 * temperature_std
+    temperature_critical = temperature_mean + (2 * temperature_std)
 
     df["health_status"] = "NORMAL"
 
@@ -275,32 +263,39 @@ def page_header(title, description):
 
 
 def status_message(status):
-
     if status == "CRITICAL":
-        st.error("CRITICAL — Both monitored indicators exceed their critical thresholds.")
-
+        st.error(
+            "CRITICAL — Both monitored indicators exceed "
+            "their critical statistical thresholds."
+        )
     elif status == "WARNING":
-        st.warning("WARNING — At least one monitored indicator exceeds its warning threshold.")
-
+        st.warning(
+            "WARNING — At least one monitored indicator exceeds "
+            "its warning threshold."
+        )
     elif status == "NORMAL":
-        st.success("NORMAL — No threshold exceedance detected.")
-
+        st.success(
+            "NORMAL — No threshold exceedance detected."
+        )
     else:
         st.info("No analysis available yet.")
 
 
 def machine_selector(machines, key="machine_selector"):
-
     if machines.empty:
         st.info("Register a machine first.")
         return None
 
+    machine_names = machines.set_index(
+        "machine_id"
+    )["machine_name"].to_dict()
+
     selected_id = st.selectbox(
         "Select equipment",
         machines["machine_id"].tolist(),
-        format_func=lambda x: (
-            f"{x} — "
-            f"{machines.loc[machines['machine_id'] == x, 'machine_name'].iloc[0]}"
+        format_func=lambda machine_id: "{} — {}".format(
+            machine_id,
+            machine_names.get(machine_id, "")
         ),
         key=key
     )
@@ -309,7 +304,6 @@ def machine_selector(machines, key="machine_selector"):
 
 
 def show_machine_profile(machine):
-
     col1, col2, col3 = st.columns(3)
 
     col1.metric("Machine ID", machine["machine_id"])
@@ -318,16 +312,15 @@ def show_machine_profile(machine):
 
 
 def show_report_download(analysis, machine_id):
-
     if analysis is None:
         return
 
     st.download_button(
         "Download Analysis Report",
         data=analysis["report_csv"],
-        file_name=f"{machine_id}_analysis_report.csv",
+        file_name="{}_analysis_report.csv".format(machine_id),
         mime="text/csv",
-        key=f"report_{machine_id}"
+        key="report_{}".format(machine_id)
     )
 
 
@@ -336,7 +329,6 @@ def show_report_download(analysis, machine_id):
 # ==========================================
 
 setup_database()
-
 machines = get_machines()
 fleet = get_fleet_data()
 
@@ -346,11 +338,8 @@ fleet = get_fleet_data()
 # ==========================================
 
 with st.sidebar:
-
     st.title("⚙️ FORGEAI")
-
     st.caption("INDUSTRIAL INTELLIGENCE")
-
     st.divider()
 
     page = st.radio(
@@ -362,12 +351,10 @@ with st.sidebar:
             "Engineering Intelligence",
             "Historical Analysis",
             "Fleet Intelligence"
-        ],
-        label_visibility="visible"
+        ]
     )
 
     st.divider()
-
     st.caption("FORGEAI INDUSTRIAL PLATFORM")
     st.caption("Intelligence for the Physical World")
 
@@ -377,43 +364,21 @@ with st.sidebar:
 # ==========================================
 
 if page == "Overview":
-
     page_header(
         "Industrial Overview",
-        "A central view of your registered equipment and latest recorded machine conditions."
+        "A central view of registered equipment and latest recorded machine conditions."
     )
 
     if fleet.empty:
-
         st.info(
             "Welcome to ForgeAI. Register your first machine "
             "to begin building your equipment intelligence dashboard."
         )
-
-        st.button(
-            "Go to Equipment Registry",
-            on_click=lambda: st.session_state.update(
-                {"_unused_navigation": "Equipment Registry"}
-            ),
-            disabled=True
-        )
-
     else:
-
         total = len(fleet)
-
-        critical_count = int(
-            (fleet["Status"] == "CRITICAL").sum()
-        )
-
-        warning_count = int(
-            (fleet["Status"] == "WARNING").sum()
-        )
-
-        normal_count = int(
-            (fleet["Status"] == "NORMAL").sum()
-        )
-
+        critical_count = int((fleet["Status"] == "CRITICAL").sum())
+        warning_count = int((fleet["Status"] == "WARNING").sum())
+        normal_count = int((fleet["Status"] == "NORMAL").sum())
         unanalysed_count = int(
             (fleet["Status"] == "NOT ANALYSED").sum()
         )
@@ -421,7 +386,6 @@ if page == "Overview":
         st.subheader("Fleet Health Summary")
 
         c1, c2, c3, c4 = st.columns(4)
-
         c1.metric("Total Equipment", total)
         c2.metric("Normal", normal_count)
         c3.metric("Warning", warning_count)
@@ -430,16 +394,8 @@ if page == "Overview":
         st.divider()
 
         c1, c2 = st.columns(2)
-
-        c1.metric(
-            "Awaiting First Analysis",
-            unanalysed_count
-        )
-
-        c2.metric(
-            "Analysed Equipment",
-            total - unanalysed_count
-        )
+        c1.metric("Awaiting First Analysis", unanalysed_count)
+        c2.metric("Analysed Equipment", total - unanalysed_count)
 
         st.subheader("Equipment Health Distribution")
 
@@ -458,17 +414,10 @@ if page == "Overview":
             ]
         })
 
-        st.bar_chart(
-            distribution.set_index("Status")
-        )
+        st.bar_chart(distribution.set_index("Status"))
 
         st.subheader("Latest Equipment Status")
-
-        st.dataframe(
-            fleet,
-            width="stretch",
-            hide_index=True
-        )
+        st.dataframe(fleet, width="stretch", hide_index=True)
 
         st.caption(
             "Status figures reflect the latest saved analysis "
@@ -481,7 +430,6 @@ if page == "Overview":
 # ==========================================
 
 elif page == "Equipment Registry":
-
     page_header(
         "Equipment Registry",
         "Register, identify and manage the machines monitored by ForgeAI."
@@ -490,7 +438,6 @@ elif page == "Equipment Registry":
     st.subheader("Register New Equipment")
 
     with st.form("machine_registration"):
-
         col1, col2 = st.columns(2)
 
         with col1:
@@ -508,7 +455,6 @@ elif page == "Equipment Registry":
                     "Other"
                 ]
             )
-
             location = st.text_input("Operating Location")
 
         submitted = st.form_submit_button(
@@ -517,21 +463,16 @@ elif page == "Equipment Registry":
         )
 
         if submitted:
-
             machine_id = machine_id.strip().upper()
             machine_name = machine_name.strip()
             location = location.strip()
 
             if not machine_id or not machine_name or not location:
-
                 st.error("Please complete all machine details.")
-
             else:
-
                 conn = get_connection()
 
                 try:
-
                     conn.execute("""
                         INSERT INTO machines
                         (
@@ -549,51 +490,37 @@ elif page == "Equipment Registry":
                     ))
 
                     conn.commit()
-
                     st.success("Machine registered successfully!")
                     st.rerun()
 
                 except sqlite3.IntegrityError:
-
                     st.error("This Machine ID already exists.")
 
                 finally:
                     conn.close()
 
     st.divider()
-
     st.subheader("Registered Equipment")
 
     machines = get_machines()
     fleet = get_fleet_data()
 
     if machines.empty:
-
         st.info("No equipment registered yet.")
-
     else:
-
         st.metric("Total Registered Equipment", len(machines))
-
-        st.dataframe(
-            fleet,
-            width="stretch",
-            hide_index=True
-        )
+        st.dataframe(fleet, width="stretch", hide_index=True)
 
         st.subheader("Equipment Profile")
-
         selected_id = machine_selector(
             machines,
             "registry_machine"
         )
 
         if selected_id:
-
             machine = machines[
                 machines["machine_id"] == selected_id
             ].iloc[0]
-
             show_machine_profile(machine)
 
 
@@ -602,31 +529,26 @@ elif page == "Equipment Registry":
 # ==========================================
 
 elif page == "Live Monitoring":
-
     page_header(
         "Machine Monitoring",
-        "Upload machine readings and run an analysis against a selected healthy baseline."
+        "Upload machine readings and analyse them against a selected healthy baseline."
     )
 
     machines = get_machines()
-
     selected_id = machine_selector(
         machines,
         "monitoring_machine"
     )
 
     if selected_id:
-
         machine = machines[
             machines["machine_id"] == selected_id
         ].iloc[0]
 
         show_machine_profile(machine)
-
         st.divider()
 
         st.subheader("Machine Data Acquisition")
-
         st.info(
             "Current data acquisition method: CSV upload. "
             "Live PLC, SCADA and sensor connections have not yet been implemented."
@@ -635,13 +557,11 @@ elif page == "Live Monitoring":
         uploaded_file = st.file_uploader(
             "Upload machine readings",
             type=["csv"],
-            key=f"upload_{selected_id}"
+            key="upload_{}".format(selected_id)
         )
 
         if uploaded_file is not None:
-
             try:
-
                 df = pd.read_csv(uploaded_file)
 
                 required_columns = [
@@ -654,19 +574,15 @@ elif page == "Live Monitoring":
                     column in df.columns
                     for column in required_columns
                 ):
-
                     st.error(
                         "CSV must contain these columns: "
                         "hour, vibration_rms, temperature"
                     )
-
                 else:
-
                     df["vibration_rms"] = pd.to_numeric(
                         df["vibration_rms"],
                         errors="coerce"
                     )
-
                     df["temperature"] = pd.to_numeric(
                         df["temperature"],
                         errors="coerce"
@@ -680,19 +596,15 @@ elif page == "Live Monitoring":
                     ).reset_index(drop=True)
 
                     if len(df) < 5:
-
                         st.error(
                             "At least 5 valid readings are required."
                         )
-
                     else:
-
                         st.success(
-                            f"{len(df)} valid readings loaded."
+                            "{} valid readings loaded.".format(len(df))
                         )
 
                         st.subheader("Uploaded Data Preview")
-
                         st.dataframe(
                             df.head(10),
                             width="stretch",
@@ -711,7 +623,7 @@ elif page == "Live Monitoring":
                             min_value=3,
                             max_value=len(df) - 1,
                             value=default_baseline,
-                            key=f"baseline_{selected_id}"
+                            key="baseline_{}".format(selected_id)
                         )
 
                         st.caption(
@@ -721,46 +633,35 @@ elif page == "Live Monitoring":
 
                         if st.button(
                             "Analyse and Save Readings",
-                            key=f"analyse_{selected_id}",
+                            key="analyse_{}".format(selected_id),
                             use_container_width=True
                         ):
-
                             analysed_df = analyse_readings(
                                 df,
                                 baseline_count
                             )
 
                             latest = analysed_df.iloc[-1]
-
                             report = analysed_df.copy()
 
-                            report.insert(
-                                0,
-                                "machine_id",
-                                selected_id
-                            )
-
+                            report.insert(0, "machine_id", selected_id)
                             report.insert(
                                 1,
                                 "machine_name",
                                 machine["machine_name"]
                             )
-
                             report.insert(
                                 2,
                                 "equipment_type",
                                 machine["equipment_type"]
                             )
-
                             report.insert(
                                 3,
                                 "location",
                                 machine["location"]
                             )
 
-                            report_csv = report.to_csv(
-                                index=False
-                            )
+                            report_csv = report.to_csv(index=False)
 
                             save_analysis(
                                 selected_id,
@@ -774,40 +675,47 @@ elif page == "Live Monitoring":
                             st.success(
                                 "Analysis completed and saved successfully!"
                             )
-
                             st.rerun()
 
             except Exception as e:
-
-                st.error(
-                    f"CSV processing error: {e}"
-                )
+                st.error("CSV processing error: {}".format(e))
 
         st.divider()
-
         st.subheader("Latest Recorded Machine Condition")
 
         analysis = get_analysis(selected_id)
 
         if analysis is None:
-
             st.info(
                 "No analysis has been saved for this machine yet."
             )
-
         else:
-
             c1, c2, c3 = st.columns(3)
 
             c1.metric(
                 "Vibration RMS",
-                f"{analysis['vibration']:.2f}"
+                "{:.2f}".format(float(analysis["vibration"]))
             )
-
             c2.metric(
                 "Temperature",
-                f"{analysis['temperature']:.1
+                "{} °C".format(
+                    round(float(analysis["temperature"]), 1)
+                )
+            )
+            c3.metric("Latest Status", analysis["status"])
 
-            
+            status_message(analysis["status"])
+            show_report_download(analysis, selected_id)
 
-            
+
+# ==========================================
+# PAGE 4: ENGINEERING INTELLIGENCE
+# ==========================================
+
+elif page == "Engineering Intelligence":
+    page_header(
+        "Engineering Intelligence",
+        "Review abnormal machine behaviour and potential investigation areas."
+    )
+
+    mac
